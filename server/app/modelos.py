@@ -47,6 +47,9 @@ class Contexto(BaseModel):
     fuso: str = Field(default="", pattern=PADRAO_FUSO)
     certificado: Certificado = Certificado()
     csc: Csc = Csc()
+    # Quanto esperar a SEFAZ nesta chamada, em segundos. 0 = o do ACBrLib.ini (30 s). O caixa pede
+    # menos na emissão: passado o tempo, a resposta é "incerto" e ele segue em contingência.
+    timeout: int = Field(default=0, ge=0, le=60)
 
     _cnpj = field_validator("cnpj", mode="before")(normalizar_cnpj)
 

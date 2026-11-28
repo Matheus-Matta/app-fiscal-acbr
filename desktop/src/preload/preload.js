@@ -19,6 +19,14 @@ contextBridge.exposeInMainWorld('comunicador', {
   abrirPasta: (qual) => ipcRenderer.invoke('pasta:abrir', qual),
   copiar: (texto) => ipcRenderer.invoke('copiar', texto),
   iniciarComSistema: (ativo) => ipcRenderer.invoke('sistema:iniciar', ativo),
+  atualizacao: () => ipcRenderer.invoke('atualizacao:estado'),
+  procurarAtualizacao: () => ipcRenderer.invoke('atualizacao:procurar'),
+  instalarAtualizacao: () => ipcRenderer.invoke('atualizacao:instalar'),
+  aoMudarAtualizacao: (funcao) => {
+    const ouvinte = (_evento, estado) => funcao(estado);
+    ipcRenderer.on('atualizacao:estado', ouvinte);
+    return () => ipcRenderer.removeListener('atualizacao:estado', ouvinte);
+  },
   aoMudarServidor: (funcao) => {
     const ouvinte = (_evento, estado) => funcao(estado);
     ipcRenderer.on('servidor:estado', ouvinte);

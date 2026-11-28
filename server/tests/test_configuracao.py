@@ -313,6 +313,7 @@ def test_preflight_de_rede_privada_e_liberado_para_a_origem_permitida(api):
 
 def test_health_continua_aberto_e_sem_segredo(api):
     _gravar(api)
+    # Com o token na chamada, só diz se ele confere: nada do que está guardado sai.
     assert api.get("/health").json() == {"ok": True, "modo": "local", "motor": "simulador", "lib": False,
-                                         "simulador": True}
+                                         "simulador": True, "token": "ok"}
 

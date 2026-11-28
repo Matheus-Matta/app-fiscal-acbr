@@ -101,6 +101,57 @@ function Biblioteca({ estado, atualizar, lib }) {
   );
 }
 
+/**
+ * A versão nova do próprio Comunicador: procura e baixa sozinho; instalar reinicia (o PDV fica alguns
+ * segundos sem emitir), por isso é um botão. A troca é do mesmo arquivo: atalho e "iniciar com o sistema" seguem.
+ */
+function Atualizacao({ versao }) {
+  const [a, setA] = useState(null);
+  const [erro, setErro] = useState('');
+  useEffect(() => {
+    api.atualizacao().then(setA);
+    return api.aoMudarAtualizacao(setA);
+  }, []);
+  if (!a) return null;
+  const instalar = async () => {
+    setErro('');
+    try { await api.instalarAtualizacao(); } catch (e) { setErro(e?.message || 'Não foi possível instalar.'); }
+  };
+  const ocupado = ['procurando', 'baixando', 'instalando'].includes(a.situacao);
+  return (
+    <Cartao
+      titulo="Atualização"
+      acoes={a.situacao === 'pronta' ? (
+        <button type="button" className="botao botao-primario" onClick={instalar}>Reiniciar e atualizar</button>
+      ) : a.situacao !== 'desligada' && (
+        <button type="button" className="botao" onClick={() => api.procurarAtualizacao().then(setA)} disabled={ocupado}>
+          {a.situacao === 'procurando' ? 'Procurando…' : 'Procurar agora'}
+        </button>
+      )}
+    >
+      <dl className="dados">
+        <dt>Esta versão</dt>
+        <dd>{versao}</dd>
+        <dt>Situação</dt>
+        <dd>
+          {a.situacao === 'desligada' && 'Só no app empacotado (o .exe portátil ou o AppImage).'}
+          {a.situacao === 'parada' && 'Procura a versão nova ao abrir e a cada 6 horas.'}
+          {a.situacao === 'procurando' && 'Procurando a versão nova…'}
+          {a.situacao === 'atual' && <Indicador tipo="ok">Atualizado</Indicador>}
+          {a.situacao === 'baixando' && `Baixando a versão ${a.versao}… ${Math.round(a.progresso * 100)}%`}
+          {a.situacao === 'pronta' && <Indicador tipo="alerta">Versão {a.versao} baixada e conferida</Indicador>}
+          {a.situacao === 'instalando' && 'Instalando: o comunicador fecha e abre na versão nova.'}
+          {a.situacao === 'erro' && <Indicador tipo="erro">Não foi possível atualizar</Indicador>}
+        </dd>
+      </dl>
+      <Aviso tipo="erro">{(a.situacao === 'erro' && a.mensagem) || erro}</Aviso>
+      {a.situacao === 'pronta' && (
+        <p className="nota">Ao reiniciar, o comunicador fica alguns segundos sem emitir. Faça fora de uma venda.</p>
+      )}
+    </Cartao>
+  );
+}
+
 export default function Status({ estado, atualizar }) {
   const [teste, setTeste] = useState(null);
   const [testando, setTestando] = useState(false);
@@ -212,6 +263,8 @@ export default function Status({ estado, atualizar }) {
         )}
         {teste && !teste.ok && <Aviso tipo="erro">{mensagemDe(teste)}</Aviso>}
       </Cartao>
+
+      <Atualizacao versao={estado.versao} />
 
       <Cartao titulo="Segundo plano">
         <label className="caixa">

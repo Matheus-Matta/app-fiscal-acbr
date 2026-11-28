@@ -199,9 +199,17 @@ if motor.nome == "ausente" and instalador.precisa_instalar():
 
 
 @app.get("/health")
-def health():
+def health(request: Request, authorization: str = Header(default="")):
     corpo = {"ok": motor.nome != "ausente", "modo": MODO, "motor": motor.nome, "lib": motor.nome == "acbrlib",
              "simulador": motor.nome == "simulador"}
+    if authorization and not NUVEM:
+        # O caixa confere o token nesta mesma chamada (antes: /health e mais /v1/config/ler a cada 10 s).
+        # Pela mesma porta das rotas: o token errado conta para o bloqueio por tentativas.
+        try:
+            autenticar(request, authorization)
+            corpo["token"] = "ok"
+        except HTTPException as erro:
+            corpo["token"] = "bloqueado" if erro.status_code == 429 else "invalido"
     if motor.nome == "ausente":
         # 503 marca o container unhealthy (HEALTHCHECK do Dockerfile) — visível, sem reiniciar.
         return JSONResponse({**corpo, "mensagem": motor.mensagem}, status_code=503)

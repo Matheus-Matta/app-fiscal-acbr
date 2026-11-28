@@ -55,9 +55,12 @@ def criar_motor():
             "da distribuição da ACBr)",
         )
     from app import acbrlib
+    from app.pool import PoolAcbrLib
 
+    config = os.environ.get("ACBR_CONFIG", "/app/config/ACBrLib.ini")
     try:
-        return acbrlib.AcbrLib(caminho, os.environ.get("ACBR_CONFIG", "/app/config/ACBrLib.ini"), schemas=schemas)
+        # Várias instâncias (lib MT): uma nota lenta na SEFAZ não segura as outras (app/pool.py).
+        return PoolAcbrLib(lambda: acbrlib.AcbrLib(caminho, config, schemas=schemas))
     except (OSError, sefaz.FalhaFiscal) as erro:
         # Arquivo corrompido, de outra arquitetura, ou que não inicializa: sem
         # isto o container caía no boot e reiniciava em laço, calado.

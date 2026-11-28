@@ -4,13 +4,14 @@
 // emitindo para o PDV. "Sair" está no menu da bandeja.
 // O comunicador roda no modo local (server/app/modo.py): o PDV usa só o token, e o
 // emitente fica guardado nele. O Docker na nuvem não se configura por aqui.
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
   app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, shell,
 } = require('electron');
+const { alvoDaTroca, baixar, procurar, roteiro } = require('./atualizacao');
 const { chamar, saude } = require('./cliente');
 const { Preferencias } = require('./preferencias');
 const { ServidorLocal } = require('./servidor');
@@ -146,6 +147,9 @@ function atualizarBandeja() {
           atualizarBandeja();
         },
       },
+      ...(atualizacao.situacao === 'pronta'
+        ? [{ label: `Atualizar para a versão ${atualizacao.versao} (reinicia)`, click: () => instalarAtualizacao().catch(() => {}) }]
+        : []),
       { label: 'Reiniciar comunicador', click: () => servidor.reiniciar(prefs.ler().local) },
       { label: 'Abrir pasta de dados', click: () => shell.openPath(servidor.pastaDados) },
       { type: 'separator' },
@@ -211,6 +215,56 @@ function definirInicioComSistema(ativo) {
   );
 }
 
+// ── atualização do próprio app (atualizacao.js) ──────────────────────────────
+// Procura ao abrir e a cada 6 h; achando, baixa sozinho em segundo plano. Instalar reinicia o
+// comunicador (alguns segundos sem emitir): fica no botão "Reiniciar e atualizar", na tela e na bandeja.
+const ALVO_DA_TROCA = alvoDaTroca(process.platform, process.env, EMPACOTADO);
+let atualizacao = { situacao: ALVO_DA_TROCA ? 'parada' : 'desligada', versao: '', progresso: 0, mensagem: '' };
+let baixado = null;
+
+function mudarAtualizacao(parte) {
+  atualizacao = { ...atualizacao, ...parte };
+  janela?.webContents.send('atualizacao:estado', atualizacao);
+  atualizarBandeja();
+}
+
+async function procurarAtualizacao() {
+  if (!ALVO_DA_TROCA || ['procurando', 'baixando', 'instalando'].includes(atualizacao.situacao)) return atualizacao;
+  mudarAtualizacao({ situacao: 'procurando', mensagem: '', progresso: 0 });
+  try {
+    const nova = await procurar({ versao: app.getVersion(), plataforma: process.platform });
+    if (!nova) {
+      mudarAtualizacao({ situacao: 'atual', versao: '' });
+      return atualizacao;
+    }
+    const destino = path.join(app.getPath('userData'), 'atualizacao', nova.nome);
+    if (baixado?.nome !== nova.nome) {
+      mudarAtualizacao({ situacao: 'baixando', versao: nova.versao });
+      let ultimo = 0;
+      await baixar(nova, destino, {
+        progresso: (p) => { if (p - ultimo >= 0.02) { ultimo = p; mudarAtualizacao({ progresso: p }); } },
+      });
+      baixado = { ...nova, arquivo: destino };
+    }
+    mudarAtualizacao({ situacao: 'pronta', versao: nova.versao, progresso: 1 });
+  } catch (erro) {
+    mudarAtualizacao({ situacao: 'erro', mensagem: erro instanceof Error ? erro.message : 'Falha ao procurar a atualização.' });
+  }
+  return atualizacao;
+}
+
+async function instalarAtualizacao() {
+  if (atualizacao.situacao !== 'pronta' || !baixado || !ALVO_DA_TROCA) throw new Error('Nenhuma atualização pronta para instalar.');
+  const pasta = path.dirname(baixado.arquivo);
+  const plano = roteiro({ plataforma: process.platform, alvo: ALVO_DA_TROCA, novo: baixado.arquivo, pid: process.pid, pasta });
+  fs.writeFileSync(plano.arquivo, plano.texto, { mode: 0o700 });
+  mudarAtualizacao({ situacao: 'instalando' });
+  // Fora da pasta do app e desligado dele: espera o app fechar, troca o arquivo e abre a versão nova.
+  spawn(plano.comando, plano.argumentos, { detached: true, stdio: 'ignore', windowsHide: true, cwd: pasta }).unref();
+  setTimeout(() => app.quit(), 300); // o before-quit para o comunicador antes
+  return atualizacao;
+}
+
 // ── IPC ──────────────────────────────────────────────────────────────────────
 function origemConfiavel(evento) {
   const url = evento.senderFrame?.url || '';
@@ -243,6 +297,9 @@ function validarAcesso(dados) {
 }
 
 function registrarIpc() {
+  tratar('atualizacao:estado', () => atualizacao);
+  tratar('atualizacao:procurar', () => procurarAtualizacao());
+  tratar('atualizacao:instalar', () => instalarAtualizacao());
   tratar('estado', async () => {
     const conexao = conexaoAtiva();
     return {
@@ -370,6 +427,9 @@ function iniciar() {
     criarBandeja();
     criarJanela();
     servidor.iniciar(prefs.ler().local);
+    // Um pouco depois de abrir (o comunicador sobe primeiro) e a cada 6 h.
+    setTimeout(() => procurarAtualizacao(), 15_000);
+    setInterval(() => procurarAtualizacao(), 6 * 3_600_000).unref?.();
   });
 }
 

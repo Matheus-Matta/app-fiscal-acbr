@@ -27,6 +27,8 @@ TAMANHO = 1024 * 512
 #: enviado — é seguro responder `sem_comunicacao`.
 ESPERA_TRAVA = float(os.environ.get("ACBR_ESPERA_TRAVA", "8"))
 FORMA_EMISSAO = {"1": "0", "9": "8"}  # teNormal, teOffLine (NFC-e)
+#: Espera da SEFAZ (ms) quando a chamada não pede outra: o mesmo do ACBrLib.ini.
+TIMEOUT_PADRAO = 30000
 _QR = re.compile(r"<qrCode>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</qrCode>", re.S)
 _DIGEST = re.compile(r"<DigestValue>(.*?)</DigestValue>", re.S)
 _CHAVE = re.compile(r'Id="NFe(\d{44})"')
@@ -154,6 +156,8 @@ class AcbrLib:
             # horas "atrasada", rejeição 704. 2 = tzManual (ACBrUtil.DateTime).
             ("DFe", "TimeZone.Modo"): "2",
             ("DFe", "TimeZone.Str"): pedido.fuso or fuso_local(),
+            # Por chamada, e sempre gravado: a instância volta ao pool e a próxima chamada não herda o tempo desta.
+            ("NFe", "Timeout"): str(getattr(pedido, "timeout", 0) * 1000 or TIMEOUT_PADRAO),
         }
         for (secao, chave), valor in valores.items():
             self._ok(self.lib.NFE_ConfigGravarValor(self.handle, _c(secao), _c(chave), _c(valor or "")))
