@@ -44,7 +44,9 @@ function lerSomas(texto, plataforma) {
 function alvoDaTroca(plataforma, ambiente, empacotado) {
   if (!empacotado) return null;
   const alvo = plataforma === 'win32' ? ambiente.PORTABLE_EXECUTABLE_FILE : plataforma === 'linux' ? ambiente.APPIMAGE : '';
-  return alvo && path.isAbsolute(alvo) ? alvo : null;
+  // A regra de caminho do sistema de destino, não a de quem roda (os testes rodam os dois em qualquer sistema).
+  const regra = plataforma === 'win32' ? path.win32 : path.posix;
+  return alvo && regra.isAbsolute(alvo) ? alvo : null;
 }
 
 /** A versão mais nova, se for maior que a deste. `fetch` injetável (testes). */
