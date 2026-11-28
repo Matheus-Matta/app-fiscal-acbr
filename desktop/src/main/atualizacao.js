@@ -104,6 +104,11 @@ function roteiro({ plataforma, alvo, novo, pid, pasta }) {
       `$alvo = ${ps(alvo)}; $novo = ${ps(novo)}`,
       `Set-Location -LiteralPath ${ps(pasta)}`,
       `Wait-Process -Id ${pid} -Timeout 120`,
+      // O .exe portátil fica preso pelo lançador dele (e por qualquer cópia aberta do mesmo arquivo), não só pelo app:
+      // espera todos saírem e, passados 30 s, encerra o que sobrou antes de trocar.
+      "$doAlvo = { Get-Process | Where-Object { $_.Path -and $_.Path -ieq $alvo } }",
+      'for ($i = 0; $i -lt 30 -and (& $doAlvo); $i++) { Start-Sleep -Seconds 1 }',
+      '& $doAlvo | Stop-Process -Force',
       '$ok = $false',
       'for ($i = 0; $i -lt 60 -and -not $ok; $i++) { try { Copy-Item -LiteralPath $novo -Destination $alvo -Force -ErrorAction Stop; $ok = $true } catch { Start-Sleep -Seconds 1 } }',
       'Start-Process -FilePath $alvo',
