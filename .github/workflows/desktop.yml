@@ -3,7 +3,10 @@ name: Desktop
 # Gera o desktop (o comunicador local com a tela de configuração) para:
 #
 # * Windows x64: ComunicadorFiscal-<versão>.exe (portátil), com server/windows/lib;
-# * Linux x64:   ComunicadorFiscal-<versão>-x86_64.AppImage, com server/embutida.
+# * Linux x64:   ComunicadorFiscal-<versão>-x86_64.AppImage, com server/embutida;
+# * AcbrFiscal-<versão>-windows-x64.zip e AcbrFiscal-<versão>-linux-x64.tar.gz: só o comunicador
+#   (a pasta do PyInstaller, sem a tela), que o instalador do StarChef Desktop leva dentro e o PDV
+#   abre e configura sozinho. Trazem versao.txt ao lado do executável.
 #
 # A ACBrLib vem do repositório (server/licencas/LEIA-ME.md): nada é baixado dela.
 # Antes de empacotar, o comunicador gerado sobe e o /health tem de dizer `lib: true`.
@@ -36,12 +39,14 @@ jobs:
             comunicador: server/windows/saida/AcbrFiscal/AcbrFiscal.exe
             alvo: --win portable
             arquivo: desktop/dist/*.exe
+            avulso: windows-x64.zip
           # 22.04 (glibc 2.35): o que é gerado na glibc mais antiga roda nas mais novas.
           - sistema: linux
             maquina: ubuntu-22.04
             comunicador: server/linux/saida/AcbrFiscal/AcbrFiscal
             alvo: --linux AppImage
             arquivo: desktop/dist/*.AppImage
+            avulso: linux-x64.tar.gz
     runs-on: ${{ matrix.maquina }}
     defaults:
       run:
@@ -100,6 +105,23 @@ jobs:
           echo "$corpo" | grep -q '"lib":true' || { echo "::error::O comunicador não carregou a ACBrLib"; exit 1; }
           echo "$corpo" | grep -q '"modo":"local"' || { echo "::error::O comunicador não subiu no modo local"; exit 1; }
 
+      - name: Comunicador avulso (vai dentro do StarChef Desktop)
+        env:
+          VERSAO: ${{ inputs.versao }}
+        run: |
+          versao="${VERSAO:-$(node -p "require('./desktop/package.json').version")}"
+          pasta="$(dirname "${{ matrix.comunicador }}")"
+          echo "$versao" > "$pasta/versao.txt"
+          mkdir -p avulso
+          nome="AcbrFiscal-$versao-${{ matrix.avulso }}"
+          # a pasta AcbrFiscal fica na raiz do arquivo; o tar guarda a permissão de execução
+          if [ "${{ matrix.sistema }}" = windows ]; then
+            (cd "$(dirname "$pasta")" && 7z a -tzip -bso0 "$GITHUB_WORKSPACE/avulso/$nome" AcbrFiscal)
+          else
+            tar -czf "avulso/$nome" -C "$(dirname "$pasta")" AcbrFiscal
+          fi
+          ls -la avulso
+
       - name: Desktop (electron-builder)
         working-directory: desktop
         env:
@@ -116,6 +138,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.sistema }}
-          path: ${{ matrix.arquivo }}
+          path: |
+            ${{ matrix.arquivo }}
+            avulso/*
           if-no-files-found: error
 
