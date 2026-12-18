@@ -135,11 +135,17 @@ jobs:
           npm run build:ui
           npx electron-builder ${{ matrix.alvo }} --x64 --publish never
 
+      # Uma pasta só: com dois caminhos o artefato guardaria desktop/dist/ e avulso/ como subpastas, e o
+      # release.yml (sha256sum * e files: arquivos/*) encontraria diretórios no lugar dos arquivos.
+      - name: Juntar os arquivos
+        run: |
+          mkdir -p publicar
+          cp ${{ matrix.arquivo }} avulso/* publicar/
+          ls -la publicar
+
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.sistema }}
-          path: |
-            ${{ matrix.arquivo }}
-            avulso/*
+          path: publicar/*
           if-no-files-found: error
 
