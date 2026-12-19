@@ -24,7 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from app import certificados, configuracao, instalador, modelos, modo, sefaz, sigilo
+from app import certificados, configuracao, envelope, instalador, modelos, modo, sefaz, sigilo
 from app.motor import criar_motor
 
 log = logging.getLogger("acbr")
@@ -356,6 +356,9 @@ _rota("/v1/config/lib", modelos.InstalarLib, _instalar_pela_api, configuracao_lo
 if not NUVEM:
     # Só no local: na nuvem, emitente e token não se gravam — as rotas nem existem.
     _rota("/v1/config/emitente", modelos.Emitente, configuracao.salvar_emitente, configuracao_local=True)
+    # O A1 que vem do StarChef cifrado só para esta instalação: a pública, e o envelope (o PDV só repassa).
+    _rota("/v1/config/identidade", modelos.Vazio, envelope.identidade, configuracao_local=True)
+    _rota("/v1/config/emitente-envelope", modelos.EnvelopeA1, envelope.importar, configuracao_local=True)
     _rota("/v1/config/emitente/remover", modelos.RemoverEmitente,
           lambda p: configuracao.remover_emitente(p.cnpj), configuracao_local=True)
     # O novo token só aparece nesta resposta. O anterior deixa de valer na hora.

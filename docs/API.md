@@ -279,6 +279,8 @@ vezes sem protocolo.
 | `/v1/config/lib` | ✓ | ✓, só da própria máquina |
 | `/v1/config/emitente` | `404` | ✓, só da própria máquina |
 | `/v1/config/emitente/remover` | `404` | ✓, só da própria máquina |
+| `/v1/config/identidade` | `404` | ✓, só da própria máquina |
+| `/v1/config/emitente-envelope` | `404` | ✓, só da própria máquina |
 | `/v1/config/token` | `404` | ✓, só da própria máquina |
 
 No desktop, tudo isso é feito pelas telas; as rotas servem para automatizar.
@@ -313,6 +315,28 @@ ignorados). O A1 é conferido na hora (senha, validade, CNPJ), com as mesmas rec
 
 `certificado` ou `csc` ausentes (ou `null`) mantêm os guardados. Responde o mesmo que `ler`.
 Fica em `configuracao.bin`, cifrado com a `ACBR_CHAVE_COFRE`.
+
+### `POST /v1/config/identidade` e `/v1/config/emitente-envelope` (local)
+
+O A1 que o StarChef cifra só para ESTE comunicador: o PDV pede a chave pública (`identidade`), manda ao StarChef e
+repassa o envelope que volta, sem nunca ver o arquivo nem a senha.
+
+```json
+// identidade, corpo {} → 200 (a mesma chave enquanto a ACBR_CHAVE_COFRE for a mesma)
+{"chave": "<X25519, 32 bytes em base64>", "algoritmo": "x25519-hkdf-sha256-aes256gcm-v1"}
+
+// emitente-envelope
+{"envelope": {"v": 1, "algoritmo": "x25519-hkdf-sha256-aes256gcm-v1",
+  "meta": {"cnpj": "11222333000181", "config": "...", "terminal": "...", "expira_em": 1766400000, "id": "<uuid>"},
+  "efemera": "<base64>", "nonce": "<base64>", "dados": "<base64>"}}
+```
+
+Construção do HPKE em modo base (RFC 9180): chave = `HKDF-SHA256(X25519(efêmera, identidade), salt = efêmera ‖
+identidade, info = "starchef-a1-envelope-v1")`; `dados` = AES-256-GCM de `{"pfx_base64", "senha"}` com o JSON canônico
+de `meta` como dado autenticado. Recusado (`envelope_recusado`): de outra versão, vencido, com validade acima de 1 hora,
+já usado, cifrado para outra instalação ou mexido no caminho. Aberto, grava como `/v1/config/emitente` (mesmas
+conferências) e responde o mesmo que `ler`. A chave da instalação fica em `identidade.bin`, cifrada com a
+`ACBR_CHAVE_COFRE`.
 
 ### `POST /v1/config/emitente/remover` (local)
 

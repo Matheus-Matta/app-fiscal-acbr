@@ -105,6 +105,12 @@ class Emitente(BaseModel):
     _cnpj = field_validator("cnpj", mode="before")(normalizar_cnpj)
 
 
+class EnvelopeA1(BaseModel):
+    """O A1 cifrado pelo StarChef para a chave deste comunicador (`envelope.py`)."""
+
+    envelope: dict
+
+
 class RemoverEmitente(BaseModel):
     cnpj: str = Field(pattern=PADRAO_CNPJ)
 
