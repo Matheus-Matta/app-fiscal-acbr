@@ -24,7 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from app import certificados, configuracao, envelope, instalador, modelos, modo, sefaz, sigilo
+from app import certificados, configuracao, envelope, instalador, modelos, modo, recibos, sefaz, sigilo
 from app.motor import criar_motor
 
 log = logging.getLogger("acbr")
@@ -317,7 +317,11 @@ def _fiscal(nome):
         else:
             pedido = configuracao.completar(_dados_da_chamada(pedido, _DADOS_NA_CHAMADA[1:]))
         conferido = certificados.conferir(pedido, exigir=motor.nome == "acbrlib")
-        return getattr(motor, nome)(conferido)
+        resposta = getattr(motor, nome)(conferido)
+        if not NUVEM and nome in ("emitir", "transmitir"):
+            # A resposta fica guardada até o PDV dizer que gravou: se ela se perder no caminho, o XML não se perde.
+            recibos.guardar(resposta)
+        return resposta
 
     return chamar
 
@@ -356,6 +360,11 @@ _rota("/v1/config/lib", modelos.InstalarLib, _instalar_pela_api, configuracao_lo
 if not NUVEM:
     # Só no local: na nuvem, emitente e token não se gravam — as rotas nem existem.
     _rota("/v1/config/emitente", modelos.Emitente, configuracao.salvar_emitente, configuracao_local=True)
+    # O recibo durável da emissão: a resposta guardada (pela chave de acesso) até o PDV confirmar que gravou.
+    _rota("/v1/nfe/recibo", modelos.Recibo,
+          lambda p: {**(recibos.ler(p.chave) or {"situacao": "sem_recibo"}), "recibo": True}, configuracao_local=True)
+    _rota("/v1/nfe/recibo/confirmar", modelos.ConfirmarRecibos,
+          lambda p: {"confirmados": recibos.confirmar(p.chaves)}, configuracao_local=True)
     # O A1 que vem do StarChef cifrado só para esta instalação: a pública, e o envelope (o PDV só repassa).
     _rota("/v1/config/identidade", modelos.Vazio, envelope.identidade, configuracao_local=True)
     _rota("/v1/config/emitente-envelope", modelos.EnvelopeA1, envelope.importar, configuracao_local=True)

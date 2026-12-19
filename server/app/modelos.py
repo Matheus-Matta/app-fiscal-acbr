@@ -105,6 +105,16 @@ class Emitente(BaseModel):
     _cnpj = field_validator("cnpj", mode="before")(normalizar_cnpj)
 
 
+class Recibo(BaseModel):
+    """A chave de acesso da nota cujo recibo o PDV quer."""
+
+    chave: str = Field(pattern=r"^[0-9A-Z]{44}$")
+
+
+class ConfirmarRecibos(BaseModel):
+    chaves: list[str] = Field(max_length=500)
+
+
 class EnvelopeA1(BaseModel):
     """O A1 cifrado pelo StarChef para a chave deste comunicador (`envelope.py`)."""
 

@@ -316,6 +316,15 @@ ignorados). O A1 é conferido na hora (senha, validade, CNPJ), com as mesmas rec
 `certificado` ou `csc` ausentes (ou `null`) mantêm os guardados. Responde o mesmo que `ler`.
 Fica em `configuracao.bin`, cifrado com a `ACBR_CHAVE_COFRE`.
 
+### `POST /v1/nfe/recibo` e `/v1/nfe/recibo/confirmar` (local)
+
+A resposta de cada `emitir` e `transmitir` com situação final (autorizada, contingência, rejeitada, denegada) fica
+guardada pela chave de acesso, cifrada com a `ACBR_CHAVE_COFRE` (`recibos/`), até o PDV confirmar que gravou ou por 7
+dias. A resposta se perdeu (o PDV caiu logo depois da SEFAZ)? `{"chave": "..."}` em `/v1/nfe/recibo` devolve a mesma
+resposta, com o XML, mais `"recibo": true` — sem depender da SEFAZ. Sem recibo: `{"situacao": "sem_recibo", "recibo": true}`.
+`/v1/nfe/recibo/confirmar` com `{"chaves": [...]}` (até 500) apaga e responde `{"confirmados": n}`. Na nuvem, nada é
+guardado e as rotas não existem.
+
 ### `POST /v1/config/identidade` e `/v1/config/emitente-envelope` (local)
 
 O A1 que o StarChef cifra só para ESTE comunicador: o PDV pede a chave pública (`identidade`), manda ao StarChef e
