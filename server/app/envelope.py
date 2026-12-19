@@ -39,6 +39,8 @@ ALGORITMO = "x25519-hkdf-sha256-aes256gcm-v1"
 INFO = b"starchef-a1-envelope-v1"
 #: O StarChef fecha o envelope para 10 minutos; mais que 1 hora não é envelope de verdade.
 VALIDADE_MAXIMA = 3600
+#: Relógio de PC de loja erra minutos: folga nos dois sentidos. O que impede repetir é o id guardado, não o relógio.
+FOLGA_DO_RELOGIO = 900
 #: A chave pública do StarChef que assina os envelopes (a privada é STARCHEF_A1_ENVELOPE_KEY no servidor do StarChef).
 CHAVES_DO_STARCHEF = ("MAroExEwNXnuAVRDoe2WTf4QbwFNBKWpCaXLQ8hSgBY=",)
 _PREFIXO_DA_ASSINATURA = b"starchef-a1-envelope-assinatura-v1\n"
@@ -161,10 +163,10 @@ def abrir(envelope, agora=None):
     if not isinstance(meta, dict) or not all(isinstance(meta.get(k), str) and meta.get(k) for k in ("cnpj", "id")):
         _recusar("sem CNPJ ou identificação")
     expira_em = meta.get("expira_em")
-    if type(expira_em) is not int or expira_em <= agora:
-        _recusar("vencido (peça o certificado de novo ao StarChef)")
-    if expira_em - agora > VALIDADE_MAXIMA:
-        _recusar("validade longa demais")
+    if type(expira_em) is not int or expira_em + FOLGA_DO_RELOGIO <= agora:
+        _recusar("vencido (peça o certificado de novo ao StarChef; confira a hora deste computador)")
+    if expira_em - agora > VALIDADE_MAXIMA + FOLGA_DO_RELOGIO:
+        _recusar("validade longa demais (confira a hora deste computador)")
     try:
         efemera = _b64(envelope.get("efemera"), 32)
         nonce = _b64(envelope.get("nonce"), 12)
@@ -180,7 +182,7 @@ def abrir(envelope, agora=None):
             claro = json.loads(AESGCM(chave).decrypt(nonce, cifrado, aad(meta)))
         except (InvalidTag, ValueError):
             _recusar("não foi cifrado para este comunicador, ou foi alterado no caminho")
-        _marcar_usado(meta["id"], expira_em, agora)
+        _marcar_usado(meta["id"], expira_em + FOLGA_DO_RELOGIO, agora)  # guardado até passar a folga
     if not isinstance(claro, dict) or not isinstance(claro.get("pfx_base64"), str) or not claro["pfx_base64"]:
         _recusar("sem o certificado")
     return meta, {"pfx_base64": claro["pfx_base64"], "senha": str(claro.get("senha") or "")}

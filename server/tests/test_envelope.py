@@ -81,7 +81,7 @@ def test_identidade_e_estavel_e_o_envelope_grava_o_a1_no_emitente(api):
     (lambda e: e.pop("assinatura"), "assinatura do StarChef"),
     (lambda e: e.update(assinar(e, Ed25519PrivateKey.generate())), "assinatura do StarChef"),
     (lambda e: e.update(assinar({**e, "dados": base64.b64encode(b"x" * 40).decode()})), "alterado no caminho"),
-    (lambda e: e.update(assinar({**e, "meta": {**e["meta"], "expira_em": int(time.time()) - 1}})), "vencido"),
+    (lambda e: e.update(assinar({**e, "meta": {**e["meta"], "expira_em": int(time.time()) - 901}})), "vencido"),
     (lambda e: e.update(assinar({**e, "meta": {**e["meta"], "expira_em": int(time.time()) + 86400}})),
      "validade longa"),
     (lambda e: e.update(v=2), "formato"),
@@ -136,3 +136,9 @@ def test_preparar_recusa_certificado_ruim_sem_guardar_candidato(api, tmp_path):
     assert r.status_code == 500
     pasta = tmp_path / "dados" / "candidatos"
     assert not pasta.exists() or not list(pasta.glob("*.bin")), "nada guardado"
+
+
+def test_relogio_do_pc_alguns_minutos_errado_nao_recusa_o_envelope(api):
+    """O StarChef fecha para 10 min; o PC 12 min adiantado (envelope 'vencido' pelo relógio dele) ainda abre."""
+    envelope = fechar(_chave(api), A1, expira_em=int(time.time()) - 120)
+    assert _enviar(api, envelope).status_code == 200
