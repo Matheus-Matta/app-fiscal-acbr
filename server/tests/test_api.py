@@ -107,3 +107,13 @@ def test_status_servico(api, monkeypatch):
     assert api.post("/v1/status-servico", json=CONTEXTO).json()["online"] is True
     monkeypatch.setenv("ACBR_SIMULAR_SEFAZ", "fora")
     assert api.post("/v1/status-servico", json=CONTEXTO).json()["online"] is False
+
+
+def test_versao_do_pacote_vem_do_versao_txt_ao_lado_do_executavel(tmp_path, monkeypatch):
+    from app import main
+
+    assert main.versao_do_pacote() is None, "fora do pacote (testes, Docker): sem versão"
+    (tmp_path / "versao.txt").write_text("1.3.3\n", encoding="utf-8")
+    monkeypatch.setattr(main.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(main.sys, "executable", str(tmp_path / "AcbrFiscal.exe"))
+    assert main.versao_do_pacote() == "1.3.3"

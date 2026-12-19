@@ -14,8 +14,10 @@ Cada falha vira o `erro` que o cliente classifica: é o que decide contingência
 import json
 import logging
 import os
+import sys
 import threading
 import time
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,6 +28,20 @@ from app import certificados, configuracao, instalador, modelos, modo, sefaz, si
 from app.motor import criar_motor
 
 log = logging.getLogger("acbr")
+
+
+def versao_do_pacote():
+    """A versão do pacote: `versao.txt` ao lado do executável (o Release grava). Fora do pacote: None."""
+    if not getattr(sys, "frozen", False):
+        return None
+    try:
+        return (Path(sys.executable).parent / "versao.txt").read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+#: O StarChef Desktop confere, depois de trocar o comunicador sozinho, que subiu a versão certa.
+VERSAO = versao_do_pacote()
 if not logging.getLogger().handlers:  # o .exe configura o seu (arquivo); o Docker usa este
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -201,7 +217,7 @@ if motor.nome == "ausente" and instalador.precisa_instalar():
 @app.get("/health")
 def health(request: Request, authorization: str = Header(default="")):
     corpo = {"ok": motor.nome != "ausente", "modo": MODO, "motor": motor.nome, "lib": motor.nome == "acbrlib",
-             "simulador": motor.nome == "simulador"}
+             "simulador": motor.nome == "simulador", **({"versao": VERSAO} if VERSAO else {})}
     if authorization and not NUVEM:
         # O caixa confere o token nesta mesma chamada (antes: /health e mais /v1/config/ler a cada 10 s).
         # Pela mesma porta das rotas: o token errado conta para o bloqueio por tentativas.

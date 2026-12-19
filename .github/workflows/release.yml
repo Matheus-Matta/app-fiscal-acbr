@@ -107,6 +107,23 @@ jobs:
 
       - run: ls -la arquivos && (cd arquivos && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
+      # A atualização sozinha do StarChef Desktop só instala comunicador com a lista de somas assinada por esta chave
+      # (Ed25519; a pública está no desktop, src/main/update/communicator.ts). Sem o segredo, não publica.
+      - name: Assinar a lista de somas
+        env:
+          CHAVE: ${{ secrets.ASSINATURA_RELEASE }}
+        run: |
+          if [ -z "$CHAVE" ]; then
+            echo "::error::Falta o segredo ASSINATURA_RELEASE (chave Ed25519 que assina o SHA256SUMS.txt)."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$CHAVE" > "$RUNNER_TEMP/chave.pem"
+          openssl pkeyutl -sign -inkey "$RUNNER_TEMP/chave.pem" -rawin -in arquivos/SHA256SUMS.txt -out "$RUNNER_TEMP/assinatura.bin"
+          rm -f "$RUNNER_TEMP/chave.pem"
+          base64 -w0 "$RUNNER_TEMP/assinatura.bin" > arquivos/SHA256SUMS.txt.sig
+          cat arquivos/SHA256SUMS.txt.sig
+
       - name: Notas da versão
         env:
           VERSAO: ${{ needs.versao.outputs.versao }}
@@ -122,7 +139,7 @@ jobs:
           | **Docker** (Linux, nuvem ou loja) | \`docker pull $IMAGEM:$VERSAO\` |
           | **Só o comunicador** (para o StarChef Desktop) | \`AcbrFiscal-$VERSAO-windows-x64.zip\`, \`AcbrFiscal-$VERSAO-linux-x64.tar.gz\` |
 
-          A ACBrLib vai dentro de cada um. Confira os arquivos com o \`SHA256SUMS.txt\`.
+          A ACBrLib vai dentro de cada um. Confira os arquivos com o \`SHA256SUMS.txt\` (assinado: \`SHA256SUMS.txt.sig\`, Ed25519).
           Como instalar: [docs/USO.md](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSAO/docs/USO.md).
           EOF
 
