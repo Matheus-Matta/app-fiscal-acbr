@@ -342,7 +342,14 @@ repassa o envelope que volta, sem nunca ver o arquivo nem a senha.
 
 Construção do HPKE em modo base (RFC 9180): chave = `HKDF-SHA256(X25519(efêmera, identidade), salt = efêmera ‖
 identidade, info = "starchef-a1-envelope-v1")`; `dados` = AES-256-GCM de `{"pfx_base64", "senha"}` com o JSON canônico
-de `meta` como dado autenticado. Recusado (`envelope_recusado`): de outra versão, vencido, com validade acima de 1 hora,
+de `meta` como dado autenticado. O envelope vem **assinado pelo StarChef** (`chave_id`, `assinatura`: Ed25519 sobre
+`"starchef-a1-envelope-assinatura-v1\n"` + o JSON canônico do envelope sem `assinatura`), conferido com a chave pública
+do StarChef que vem no comunicador ou com outras em `ACBR_STARCHEF_CHAVES` (base64, separadas por vírgula).
+
+Em duas etapas: `POST /v1/config/preparar` `{"envelope"}` abre, confere o certificado (senha, validade, CNPJ) e guarda
+um candidato sem mexer no emitente em uso → `{"candidato", "cnpj", "sha256", "certificado"}`; `POST /v1/config/ativar`
+`{"candidato"}` grava (responde como `ler`, mais `sha256`); `POST /v1/config/descartar` `{"candidato"}` joga fora. O
+candidato vale 1 hora. `/v1/config/emitente-envelope` faz as duas de uma vez. Recusado (`envelope_recusado`): de outra versão, vencido, com validade acima de 1 hora,
 já usado, cifrado para outra instalação ou mexido no caminho. Aberto, grava como `/v1/config/emitente` (mesmas
 conferências) e responde o mesmo que `ler`. A chave da instalação fica em `identidade.bin`, cifrada com a
 `ACBR_CHAVE_COFRE`.

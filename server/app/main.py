@@ -368,6 +368,10 @@ if not NUVEM:
     # O A1 que vem do StarChef cifrado só para esta instalação: a pública, e o envelope (o PDV só repassa).
     _rota("/v1/config/identidade", modelos.Vazio, envelope.identidade, configuracao_local=True)
     _rota("/v1/config/emitente-envelope", modelos.EnvelopeA1, envelope.importar, configuracao_local=True)
+    # Em duas etapas: prepara (confere, sem mexer no que está em uso), ativa ou descarta.
+    _rota("/v1/config/preparar", modelos.EnvelopeA1, envelope.preparar, configuracao_local=True)
+    _rota("/v1/config/ativar", modelos.Candidato, envelope.ativar, configuracao_local=True)
+    _rota("/v1/config/descartar", modelos.Candidato, envelope.descartar, configuracao_local=True)
     _rota("/v1/config/emitente/remover", modelos.RemoverEmitente,
           lambda p: configuracao.remover_emitente(p.cnpj), configuracao_local=True)
     # O novo token só aparece nesta resposta. O anterior deixa de valer na hora.

@@ -121,6 +121,12 @@ class EnvelopeA1(BaseModel):
     envelope: dict
 
 
+class Candidato(BaseModel):
+    """O certificado preparado (`envelope.preparar`) a ativar ou descartar."""
+
+    candidato: str = Field(pattern=r"^[0-9a-f-]{36}$")
+
+
 class RemoverEmitente(BaseModel):
     cnpj: str = Field(pattern=PADRAO_CNPJ)
 

@@ -7,6 +7,7 @@ import uuid
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -17,9 +18,23 @@ CNPJ = "11222333000181"
 A1 = {"pfx_base64": base64.b64encode(_pfx()).decode(), "senha": SENHA}
 
 
+#: Faz o papel do StarChef: a chave que assina os envelopes dos testes (aceita por ACBR_STARCHEF_CHAVES).
+STARCHEF = Ed25519PrivateKey.generate()
+_PUBLICA = base64.b64encode(
+    STARCHEF.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
+
+
 @pytest.fixture
-def api(api_local):
+def api(api_local, monkeypatch):
+    monkeypatch.setenv("ACBR_STARCHEF_CHAVES", _PUBLICA)
     return api_local
+
+
+def assinar(envelope, chave=STARCHEF):
+    corpo = {k: v for k, v in envelope.items() if k != "assinatura"}
+    canonico = json.dumps(corpo, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    texto = b"starchef-a1-envelope-assinatura-v1\n" + canonico
+    return {**corpo, "assinatura": base64.b64encode(chave.sign(texto)).decode()}
 
 
 def fechar(chave_b64, claro, **meta):
@@ -36,8 +51,8 @@ def fechar(chave_b64, claro, **meta):
     aad = json.dumps(meta, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     dados = AESGCM(chave).encrypt(nonce, json.dumps(claro).encode(), aad)
     b64 = lambda b: base64.b64encode(b).decode()  # noqa: E731
-    return {"v": 1, "algoritmo": "x25519-hkdf-sha256-aes256gcm-v1", "meta": meta,
-            "efemera": b64(efemera_crua), "nonce": b64(nonce), "dados": b64(dados)}
+    return assinar({"v": 1, "algoritmo": "x25519-hkdf-sha256-aes256gcm-v1", "meta": meta,
+                    "efemera": b64(efemera_crua), "nonce": b64(nonce), "dados": b64(dados)})
 
 
 def _chave(api):
@@ -61,13 +76,17 @@ def test_identidade_e_estavel_e_o_envelope_grava_o_a1_no_emitente(api):
 
 
 @pytest.mark.parametrize("estrago, motivo", [
-    (lambda e: e["meta"].update(cnpj="99888777000166"), "alterado no caminho"),
-    (lambda e: e.update(dados=base64.b64encode(b"x" * 40).decode()), "alterado no caminho"),
-    (lambda e: e["meta"].update(expira_em=int(time.time()) - 1), "vencido"),
-    (lambda e: e["meta"].update(expira_em=int(time.time()) + 86400), "validade longa"),
+    (lambda e: e["meta"].update(cnpj="99888777000166"), "assinatura do StarChef"),
+    (lambda e: e.update(dados=base64.b64encode(b"x" * 40).decode()), "assinatura do StarChef"),
+    (lambda e: e.pop("assinatura"), "assinatura do StarChef"),
+    (lambda e: e.update(assinar(e, Ed25519PrivateKey.generate())), "assinatura do StarChef"),
+    (lambda e: e.update(assinar({**e, "dados": base64.b64encode(b"x" * 40).decode()})), "alterado no caminho"),
+    (lambda e: e.update(assinar({**e, "meta": {**e["meta"], "expira_em": int(time.time()) - 1}})), "vencido"),
+    (lambda e: e.update(assinar({**e, "meta": {**e["meta"], "expira_em": int(time.time()) + 86400}})),
+     "validade longa"),
     (lambda e: e.update(v=2), "formato"),
 ])
-def test_envelope_mexido_vencido_ou_de_outra_versao_e_recusado(api, estrago, motivo):
+def test_envelope_mexido_vencido_sem_assinatura_ou_de_outra_versao_e_recusado(api, estrago, motivo):
     envelope = fechar(_chave(api), A1)
     estrago(envelope)
     r = _enviar(api, envelope)
@@ -91,3 +110,29 @@ def test_a_chave_desta_instalacao_fica_cifrada_no_disco(api, tmp_path):
     _chave(api)
     bruto = (tmp_path / "dados" / "identidade.bin").read_bytes()
     assert bruto.startswith(b"ACBRID01") and len(bruto) > 8 + 12 + 32
+
+
+def test_em_duas_etapas_preparar_nao_mexe_no_emitente_ativar_grava_descartar_joga_fora(api):
+    chave = _chave(api)
+    r = api.post("/v1/config/preparar", json={"envelope": fechar(chave, A1)})
+    assert r.status_code == 200, r.json()
+    candidato = r.json()
+    assert candidato["cnpj"] == CNPJ and candidato["certificado"]["presente"] is True
+    assert len(candidato["sha256"]) == 64
+    assert api.post("/v1/config/ler", json={}).json()["emitentes"] == [], "preparar não troca nada"
+    r = api.post("/v1/config/ativar", json={"candidato": candidato["candidato"]})
+    assert r.status_code == 200 and r.json()["sha256"] == candidato["sha256"]
+    assert api.post("/v1/config/ler", json={}).json()["emitentes"][0]["certificado"]["presente"] is True
+    assert api.post("/v1/config/ativar", json={"candidato": candidato["candidato"]}).status_code == 500, "ativado uma vez só"
+
+    outro = api.post("/v1/config/preparar", json={"envelope": fechar(chave, A1)}).json()["candidato"]
+    assert api.post("/v1/config/descartar", json={"candidato": outro}).json() == {"descartado": True}
+    r = api.post("/v1/config/ativar", json={"candidato": outro})
+    assert r.status_code == 500 and "não encontrado" in r.json()["mensagem"]
+
+
+def test_preparar_recusa_certificado_ruim_sem_guardar_candidato(api, tmp_path):
+    r = api.post("/v1/config/preparar", json={"envelope": fechar(_chave(api), {**A1, "senha": "errada"})})
+    assert r.status_code == 500
+    pasta = tmp_path / "dados" / "candidatos"
+    assert not pasta.exists() or not list(pasta.glob("*.bin")), "nada guardado"
